@@ -15,6 +15,7 @@ name = "vx-mcp"
 path = "src/bin/vx_mcp.rs"
 
 [dependencies]
+command-group = { version = "=5.0.1", default-features = false }
 rpassword = "7"
 serde = { workspace = true }
 serde_json = { workspace = true }

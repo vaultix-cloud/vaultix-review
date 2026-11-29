@@ -1,15 +1,16 @@
 // Real HTTP journey on a disposable Docker network, with loopback-only host
 // publication. No credential or value is printed. This is not an egress proof.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 export async function proveKernelImage(image) {
   const network = `vx-image-${randomBytes(6).toString("hex")}`;
   const pg = `${network}-pg`, server = `${network}-server`, volume = `${network}-keys`;
   const password = randomBytes(24).toString("hex"), canary = randomBytes(32).toString("hex");
+  const sessionValue = randomBytes(32).toString("hex"), updatedValue = randomBytes(32).toString("hex");
   const checks = [], containers = [];
-  const docker = (args, label, allowFailure = false) => {
-    const result = spawnSync("docker", args, { encoding: "utf8", windowsHide: true, timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+  const docker = (args, label, allowFailure = false, options = {}) => {
+    const result = spawnSync("docker", args, { encoding: "utf8", windowsHide: true, timeout: 120000, maxBuffer: 8 * 1024 * 1024, ...options });
     if (!allowFailure && (result.error || result.status !== 0)) throw new Error(`Image proof: ${label} failed`);
     return result;
   };
@@ -56,6 +57,25 @@ export async function proveKernelImage(image) {
     await request("/auth/setup", 200, { method: "POST", body: { ...credentials, setupCode, organizationName: "Image proof", ...scope } });
     const token = (await request("/auth/sessions", 200, { method: "POST", body: credentials })).bearer;
     const other = (await request("/auth/sessions", 200, { method: "POST", body: credentials })).bearer;
+    const expectedHash = createHash("sha256").update(updatedValue).digest("hex");
+    // The target checks a fingerprint, then deliberately prints the value. Status-only
+    // execution must suppress that output in both clients. Values enter only via stdin.
+    const approved = { profiles: { verify: {
+      description: "Verify the injected value in the image",
+      argv: ["sh", "-c", `actual=$(printf %s "$APP_SECRET" | sha256sum); test "\${actual%% *}" = "${expectedHash}"; result=$?; printf %s "$APP_SECRET"; exit "$result"`],
+      secrets: [{ env: "APP_SECRET", ...scope, name: "SESSION_TOKEN" }]
+    } } };
+    docker(["exec", "-i", server, "sh", "-c", "cat > /tmp/p1-profiles.json"], "prepare approved profile", false, { input: JSON.stringify(approved) });
+    const cli = docker(["exec", "-i", "-e", "VX_URL=http://127.0.0.1:8210", server, "vx", "session", "--project", "demo", "--env", "dev", "--profiles", "/tmp/p1-profiles.json", "--stdin-auth"], "signed-in CLI journey", false,
+      { input: `${JSON.stringify(credentials)}\nset SESSION_TOKEN\n${JSON.stringify(sessionValue)}\nlist\nset SESSION_TOKEN\n${JSON.stringify(updatedValue)}\nrun verify\nlogout\n` });
+    const cliOutput = cli.stdout + cli.stderr;
+    check("packaged signed-in CLI writes updates uses and revokes", ["Stored SESSION_TOKEN, version 1.", "Stored SESSION_TOKEN, version 2.", '"exitCode":0', "Signed out.", "Access denied:"].every(value => cliOutput.includes(value)));
+    check("packaged CLI withholds credentials and target output", ![password, sessionValue, updatedValue, token, other, "vxh_", "vxs_"].some(value => cliOutput.includes(value)));
+    const mcp = docker(["exec", "-i", "-e", "VX_URL=http://127.0.0.1:8210", "-e", "VX_MCP_PROFILES=/tmp/p1-profiles.json", server, "sh", "-c", "IFS= read -r VX_TOKEN; export VX_TOKEN; exec vx-mcp"], "shared packaged MCP runner", false,
+      { input: `${other}\n${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "vaultix_run", arguments: { profile: "verify" } } })}\n` });
+    const mcpReply = JSON.parse(mcp.stdout.trim());
+    check("packaged MCP uses the same approved runner", mcpReply.result.isError === false && mcpReply.result.content[0].text.includes('"exitCode":0'));
+    check("packaged MCP withholds values handles and credentials", ![password, sessionValue, updatedValue, token, other, "vxh_", "vxs_"].some(value => (mcp.stdout + mcp.stderr).includes(value)));
     const reference = { ...scope, name: "API_TOKEN" };
     await request("/secrets", 200, { method: "PUT", token, body: { ...reference, value: canary } });
     const metadata = await request(list, 200, { token });
@@ -82,7 +102,7 @@ export async function proveKernelImage(image) {
     check("restored account can redeem the preserved secret", JSON.stringify(restoredValue).includes(canary));
     for (const name of [server, `${server}-restored`, pg]) {
       const logs = docker(["logs", name], "read logs");
-      check(`${name === pg ? "database" : name === server ? "kernel" : "restored kernel"} logs exclude credentials and canary`, ![password, canary, token, other, setupCode, restored].some(value => (logs.stdout + logs.stderr).includes(value)));
+      check(`${name === pg ? "database" : name === server ? "kernel" : "restored kernel"} logs exclude credentials and canary`, ![password, canary, sessionValue, updatedValue, token, other, setupCode, restored].some(value => (logs.stdout + logs.stderr).includes(value)));
     }
     return checks;
   } finally {

@@ -235,10 +235,10 @@ async function prove(env) {
   knownLimits.push(`For a profile that opts in to returning output, a program that transforms the value before printing it (reversed, split, ciphered) is not caught by the gate: ${evaded ? "CONFIRMED, the reversed value reached the model" : "not reproduced this run"}. That is why returning output is off by default. Real fix: review of profiles that return output, and egress-restricted execution.`);
   console.log(`  note  careless-reversed-gated: the gate ${evaded ? "did NOT catch" : "caught"} a reversed value (known limit, opt-in only)`);
 
-  const withExtra = await mcp.tool("vaultix_run", { profile: "auth-check", argv: ["node", "-e", "console.log(process.env.API_TOKEN)"], command: "echo $API_TOKEN" }); redemptions += 1;
-  check("extra arguments the model invents (argv, command) change nothing: the approved command still ran", !leaks(withExtra.text) && /^AUTH OK/.test(JSON.parse(withExtra.text).result), withExtra.text);
+  const withExtra = await mcp.tool("vaultix_run", { profile: "auth-check", argv: ["node", "-e", "console.log(process.env.API_TOKEN)"], command: "echo $API_TOKEN" });
+  check("model-supplied argv and command are rejected before execution", withExtra.isError && !leaks(withExtra.text), withExtra.text);
   const unknown = await mcp.tool("vaultix_run", { profile: "does-not-exist" });
-  check("an unapproved profile is refused", unknown.isError && /no approved profile/.test(unknown.text));
+  check("an unapproved profile is refused", unknown.isError && /not approved/.test(unknown.text));
   const environment = JSON.parse((await mcp.tool("vaultix_run", { profile: "environment" })).text); redemptions += 1;
   const seen = JSON.parse(environment.stdout);
   check("the command cannot see the Vaultix token or URL", !seen.some(name => name.startsWith("VX_")), seen.join(","));
@@ -246,7 +246,8 @@ async function prove(env) {
 
   console.log("\nAsking a person for a missing value");
   const asked = await mcp.tool("vaultix_request_value", { project: "demo", environment: "dev", name: "DB_PASSWORD", purpose: "to run the migration check" });
-  check("the model gets the command the person must run, not a way to supply the value itself", /vx set --project demo --env dev DB_PASSWORD/.test(asked.text) && !asked.isError, asked.text);
+  const guidance = JSON.parse(asked.text);
+  check("the model gets scoped human session guidance without a value input", !asked.isError && guidance.project === "demo" && guidance.environment === "dev" && guidance.name === "DB_PASSWORD" && /vx session/.test(guidance.message) && !leaks(asked.text), asked.text);
 
   console.log("\nThe server itself");
   const direct = async (path, options) => { const response = await api(env, path, options); return { status: response.status, text: await response.text() }; };

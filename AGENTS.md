@@ -10,8 +10,9 @@ This file is the agent router. Specs live in `docs/`. Humans start at
 
 ## Current direction
 
-Execution (2026-11-21): **read `docs/0147-execution-path.md` for the current full
-work order and reusable patterns. Next is P1, signed-in secret use.** Extend the
+Execution (2026-11-22): **read `docs/0147-execution-path.md` for the current full
+work order and reusable patterns. P1 is implemented; after its full acceptance,
+next is P2, scoped resource ownership.** Extend the
 absorbed kernel; follow its dependencies through independent fresh delivery,
 safe existing-instance cutover and full inherited-engine retirement. It supersedes
 older scheduling/status notes, not capability, data-preservation or delivery gates.

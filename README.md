@@ -15,7 +15,8 @@ shrinks as complete workflows move. Owner: AngryVibes LLC. Host: shippin.ai.
 Start with the [complete execution path](docs/0147-execution-path.md): extend the
 absorbed kernel through signed-in secret use, shared domain patterns, the owned UI,
 independent installation, safe data cutover and complete inherited-engine retirement.
-**Next: P1, the signed-in secret workflow.** The isolated kernel image is proven;
+**P1 implements signed-in secret use; next is P2, scoped resource ownership.**
+Each packet lands only with its exact-commit full gate receipt. The isolated kernel image is proven;
 the default delivery and existing instances have not switched to it yet.
 
 **Vaultix.cloud** is the primary product; **DevSCIF.com** is the enterprise and

@@ -17,6 +17,7 @@ export const checks = [
   { id: "deps", tier: "fast", title: "JavaScript dependencies the checks below need", command: node("scripts/gate/ensure-deps.mjs", "kernel/contracts/v1", "kernel/domains/connectors/github/tests/fixtures"), timeoutSeconds: 300, expect: "the dependencies pinned by each package-lock.json install" },
   { id: "documents", tier: "fast", title: "Versioned documents: type-check, export drift, tests", command: node("scripts/test-documents.mjs"), timeoutSeconds: 300, expect: "the versioned documents type-check, match their exported schemas and pass their tests" },
   { id: "gate-tests", tier: "fast", title: "The gate's own tests", command: node("--test", "scripts/gate/gate.test.mjs"), timeoutSeconds: 300, expect: "the gate's own tests pass" },
+  { id: "feature-guards", tier: "fast", title: "Feature dispatch, ownership and answer-edit ratchets", command: node("--test", "scripts/gate/features.test.mjs"), timeoutSeconds: 120, expect: "feature manifests dispatch real flows and reject lost ownership or weakened acceptance" },
   { id: "absorb-tests", tier: "fast", title: "Absorb, alerts, hygiene and the poke: tests against real git repositories", command: node("--test", "scripts/gate/absorb-land.test.mjs", "scripts/gate/absorb-safety.test.mjs", "scripts/gate/absorb-alerts.test.mjs", "scripts/gate/absorb-hygiene-poke.test.mjs", "scripts/gate/absorb-resume.test.mjs"), timeoutSeconds: 300, expect: "landing a branch, finishing one that stopped, the alerts and the hook text behave as specified against real git repositories" },
   { id: "kernel-boundaries", tier: "fast", title: "Kernel layering rules", command: node("scripts/check-kernel-boundaries.mjs"), timeoutSeconds: 60, expect: "no kernel crate depends on one it must not" },
   { id: "kernel-boundaries-tests", tier: "fast", title: "Kernel layering rules: the rules' own tests", command: node("--test", "scripts/check-kernel-boundaries.test.mjs"), timeoutSeconds: 60, expect: "the layering rules catch each violation they are written to catch" },
@@ -31,7 +32,7 @@ export const checks = [
   { id: "kernel-clippy", tier: "fast", title: "Kernel: clippy with warnings as errors", command: cargo("clippy", "--workspace", "--all-targets", "--", "-D", "warnings"), cwd: "kernel", timeoutSeconds: 900, serial: "cargo", expect: "the kernel builds with no clippy warning" },
   { id: "kernel-tests", tier: "fast", title: "Kernel: every crate's tests except the server's", command: cargo("test", "--workspace", "--exclude", "vaultixd"), cwd: "kernel", timeoutSeconds: 1200, serial: "cargo", after: ["deps"], needs: ["postgres"], expect: "every kernel crate's tests pass against a real database" },
   // The auth journeys run the real `vx` client, and `cargo test -p vaultixd` does not build another package's binary, so it is built first.
-  { id: "kernel-client-build", tier: "fast", title: "Kernel: the vx client builds (the auth journeys run the real one)", command: cargo("build", "-p", "vx-client", "--bin", "vx"), cwd: "kernel", timeoutSeconds: 900, serial: "cargo", expect: "the vx client builds" },
+  { id: "kernel-client-build", tier: "fast", title: "Kernel: the CLI and MCP clients build for the real journeys", command: cargo("build", "-p", "vx-client", "--bins"), cwd: "kernel", timeoutSeconds: 900, serial: "cargo", expect: "the CLI and MCP clients build" },
   // Every integration test file of the server is named here: cargo runs only the ones named, and a test that no check runs proves nothing
   // (the gate's own tests fail when a file under kernel/server/tests is missing from this list or from the full tier's drills).
   { id: "kernel-server-tests", tier: "fast", title: "Kernel: the server's unit, API and auth tests", command: cargo("test", "-p", "vaultixd", "--bins", "--test", "api", "--test", "auth"), cwd: "kernel", timeoutSeconds: 900, serial: "cargo", after: ["kernel-client-build"], needs: ["postgres"], expect: "the server's unit, API and auth tests pass against a real database" },
@@ -42,7 +43,8 @@ export const checks = [
   { id: "gate-mutation", tier: "full", title: "The gate itself: planted bugs are caught", command: node("scripts/mutation-gate.mjs"), timeoutSeconds: 900, expect: "every planted bug in the gate makes one of its tests fail" },
   { id: "absorb-mutation", tier: "full", title: "Absorb, alerts, hygiene and the poke: planted bugs are caught", command: node("scripts/mutation-absorb.mjs"), timeoutSeconds: 1200, expect: "every planted bug in absorb, alerts, hygiene and the poke makes one of their tests fail" },
   { id: "table-namespaces", tier: "full", title: "Table namespaces", command: node("scripts/check-table-namespaces.mjs"), timeoutSeconds: 600, expect: "every table name and route follows the namespace rules" },
-  { id: "kernel-image", tier: "full", title: "Independent kernel image and auth/secrets/recovery journey", command: node("scripts/build-kernel.mjs"), timeoutSeconds: 1800, expect: "the isolated kernel image builds and passes setup, secret redemption, revocation and encrypted recovery" }
+  { id: "kernel-image", tier: "full", title: "Independent kernel image and auth/secrets/recovery journey", command: node("scripts/build-kernel.mjs"), timeoutSeconds: 1800, expect: "the isolated kernel image builds and passes setup, secret redemption, revocation and encrypted recovery" },
+  { id: "kernel-capability", tier: "full", title: "Real MCP capability, rotation, output and audit proof", command: node("scripts/prove-vx-capability.mjs"), timeoutSeconds: 1200, serial: "cargo", expect: "the release CLI and MCP capability proof passes with known opt-in output limits recorded" }
 ];
 
 export const gaps = [
@@ -51,6 +53,6 @@ export const gaps = [
   { id: "owned-tree", why: "scripts/check-owned.sh is a shell script and a flow or check may not be one; it needs a Node port" },
   { id: "standalone-image", why: "Dockerfile.standalone-vaultix has to build as part of the full tier; its time is not measured yet" },
   { id: "frontend", why: "the frontend build, Storybook and accessibility tests are not in the gate; the frontend is being rebuilt in Svelte" },
-  { id: "feature-flows", why: "no feature manifest exists yet, so no flow proof runs; the secrets feature is the first to be authored whole" },
+  { id: "feature-flows", why: "signed-in-secret-use has flow and mutation dispatch; remaining kernel and inherited capabilities still need manifests and whole-flow proof" },
   { id: "inherited-script-tests", why: "most scripts/*.test.mjs files (ai-journal, pr-verification, release-*, ui-*, warp-points, prepare-local-integration) are run by no check; whether they pass is not known, so each has to be run and then gated or retired" }
 ];

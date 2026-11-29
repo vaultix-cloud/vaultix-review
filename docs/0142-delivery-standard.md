@@ -94,9 +94,11 @@ Built and proven (2026-11-17):
 
 Not built:
 
-- **Feature flows.** No feature manifest exists yet, so the "source change triggers the flow" rule and the unowned-source check have
-  nothing to run on. The secrets domain is the first feature to be authored whole.
-- **The answer-edit guard** (section 4): the failure kind exists, nothing produces it yet.
+- **Whole-tree feature coverage.** P1 now has `features/signed-in-secret-use.feature.json`, real flow dispatch and three compiled
+  mutations in full receipts. Client source and new kernel source require ownership; existing uncovered source remains reported.
+  This is scoped signed-in use, not complete auth/secrets or inherited capability parity.
+- **Whole-tree answer-edit coverage.** The first scope now produces `answer_edit` and `unowned_source` failures before gate execution.
+  It preserves accepted proof and manifest obligations, with monotone owned JSON ceilings/baselines. Other scopes still need adoption.
 - **Sending the email** (section 5): the message is built and written to `.gate/outbox/`; there is no mail host or credential yet.
   The address is set by `VX_GATE_NOTIFY_FROM` and `VX_GATE_NOTIFY_TO`.
 - **Known gaps**, listed on every run (`node scripts/gate.mjs --list`): rustfmt, the authorship audit, the owned-tree check, the
@@ -104,7 +106,7 @@ Not built:
 
 ## 8. Next, in order
 
-1. The answer-edit guard and the unowned-source check, which need the first feature manifest.
-2. The secrets feature authored whole: manifest, flows, mutations, then its Svelte screens.
+1. Extend P1's ownership, answer-edit guard and flow/mutation receipts as P2-P5 add complete capabilities (0147).
+2. Complete everyday secrets and the owned Svelte workflow in P3/P4.
 3. The notification sender, once a mail host and credential exist (the credential goes in a Vaultix secret, never in chat).
 4. Close the known gaps, each as a check.

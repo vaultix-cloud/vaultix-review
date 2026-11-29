@@ -2,7 +2,8 @@
 
 Follow [0147: the complete execution path](../docs/0147-execution-path.md) for the
 next packet, shared patterns and the gates through full inherited-engine retirement.
-P0's isolated image is absorbed; P1 completes signed-in human secret use next.
+P1 adds signed-in secret use to P0's isolated image. P2 extends resource ownership
+and policy next; landing requires the full gate receipt for the exact commit.
 
 The foundation from `docs/0134-foundation-rewrite.md`, in Rust. It does not port the inherited engine;
 it is built from the lessons in `docs/0135-process-review-and-redesign.md`. One process, one Postgres,
@@ -67,6 +68,58 @@ VX_DATABASE_URL=postgres://...  VX_LISTEN=127.0.0.1:8210  cargo run -p vaultixd
 sealed. Every operate and secrets route needs a session. There is no bootstrap token and `VX_BOOTSTRAP_TOKEN`
 is ignored: an operator runs `vaultixd setup-code` once, the first owner redeems that code at
 `POST /api/vx/v1/auth/setup` within 15 minutes, and people then sign in at `POST /api/vx/v1/auth/sessions`.
+
+## Use secrets in one human session
+
+Set `VX_URL` to the independent instance, then run:
+
+```text
+vx session --email owner@example.test --project payments --env prod --profiles approved.json
+```
+
+The password prompt is hidden. For the first owner, add `--setup --organization NAME`
+and enter the one-time setup code at its hidden prompt. Inside the session:
+
+```text
+set API_TOKEN
+list
+set API_TOKEN
+profiles
+run check-service
+logout
+```
+
+Each `set` prompts for the hidden value and writes a new version. `list` returns
+metadata. `run` uses the same trusted executor as MCP. Logout, EOF and input errors
+attempt session revocation and verify that access is denied afterward. Scripted
+command failures make the process fail even when later commands and logout succeed.
+
+An approved file contains local trusted commands and explicit secret references:
+
+```json
+{"profiles":{"check-service":{
+  "description":"Check the service using its stored token",
+  "argv":["/absolute/path/to/check-service"],
+  "secrets":[{"env":"APP_TOKEN","project":"payments","environment":"prod","name":"API_TOKEN"}],
+  "timeoutSeconds":30,
+  "results":{"0":"Service accepted the token."}
+}}}
+```
+
+Both clients reject unknown profile fields, ambiguous secret names, duplicate
+environment bindings and overrides of runtime/Vaultix variables. Timeouts are
+1-300 seconds; captured output is limited to 64 KiB per stream. Targets receive a
+minimal environment. A process group/job is stopped after success, failure or
+timeout, including descendants that retain output pipes. This is lifecycle
+cleanup, not a filesystem/network sandbox. Approved programs still run with the
+person's rights. The default returns only an exit code and a checked status
+message; `output: "gated"` is an explicit opt-in with the transformation limit below.
+
+`--stdin-auth` is the automation protocol, not a prompt to put credentials in chat:
+the first stdin line is credential JSON; a `set NAME` command consumes one JSON
+string on the following line. Credentials and values never belong in arguments.
+Frames are bounded, and input errors still attempt logout. MCP's device-bound
+pairing remains P5; sharing execution does not finish that sign-in boundary.
 
 ## Test it
 

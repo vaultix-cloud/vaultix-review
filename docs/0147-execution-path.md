@@ -1,6 +1,6 @@
 # 0147: The execution path to an owned Vaultix
 
-**Current execution order, 2026-11-21. Next packet: P1.** Written against main
+**Current execution order, 2026-11-22. P1 implemented; next packet after acceptance: P2.** Written against main
 `6cbc8e765c3406d346680ec3b95d94ecadb684ef`, following the owner's request to extend
 the absorbed work into a complete path with reusable patterns.
 
@@ -11,7 +11,9 @@ and earlier execution queues. Their capability, recovery and product obligations
 remain. Architecture is [0136](0136-kernel-platform-control-and-schemas.md);
 delivery and landing remain [0142](0142-delivery-standard.md) and
 [0145](0145-absorb-and-alerts.md). This document specifies future work; only P0
-below is verified today. It does not declare the application independently shipped.
+was verified at that baseline. P1's implementation and acceptance are described
+below; absorption requires a passing full receipt for its exact commit. This does
+not declare the application independently shipped.
 
 ## 1. Finish lines and the shortest useful path
 
@@ -95,11 +97,11 @@ cannot depend on it. The assistant is a separate service with per-space settings
 
 ## 4. Ordered packets to independent use and safe cutover
 
-All packets below are **planned**, except **P1, ready to implement**, and P0 above.
+All packets below are **planned**, except **P1, implemented with gate obligations**, and P0 above.
 Dependencies are prerequisites for completion. Work is a single ordered product
 queue; independent preparation can proceed without creating a parallel rewrite.
 
-### P1. Finish the signed-in human secret workflow — next
+### P1. Finish the signed-in human secret workflow — implemented
 
 **Depends on P0. Outcome:** a person signs in once, writes a hidden secret, lists
 metadata, updates it, uses an approved profile and signs out, all in the same
@@ -125,6 +127,30 @@ results/logs. Plant authorization/revocation and output-boundary failures; the
 flow must catch them. Reuse current encrypted restore proof. **Retirement:**
 remove duplicated profile execution after both callers use the shared code.
 No inherited domain is claimed retired yet. MCP pairing remains P5.
+
+Implementation: `vx session` now owns hidden create/update, metadata list, approved
+use and logout. `clients/cli/src/profiles.rs` is the one strict parser and bounded
+executor used by CLI and MCP; duplicated MCP execution is removed. Real native
+acceptance includes denied/expired/revoked sessions, target failure/timeout,
+malformed-input cleanup and output canaries. The independent image runs the same
+CLI/MCP use and existing encrypted restore journey.
+
+`features/signed-in-secret-use.feature.json` dispatches `p1-flow` and three compiled
+mutations through the full gate. Each mutation must first pass an unmodified copy,
+compile the change, then fail its named acceptance assertion. Compilation failure,
+missing database and timeout never count as a caught bug. The full receipt includes
+all four obligations. `scripts/gate/manifest.mjs` enforces the complete client scope
+and new kernel source after the P0 baseline; 43 existing kernel sources remain
+outside declared ownership at this packet. This does not claim full auth/secrets
+parity or close the whole feature-flow gap.
+
+The scoped answer guard compares accepted manifests/proof to HEAD, its parent and
+the local main merge base. Owners, capabilities, flows and required mutations cannot
+disappear. Accepted proof bodies cannot be rewritten or bypassed with early returns;
+new tests can be appended. Owned JSON ceilings may only fall and baseline entries
+may only grow with an `answer-change:` reason. A reason cannot excuse a reduction.
+This conservative guard is not a semantic proof against arbitrary edits to the gate
+itself; its own refusal tests and the full gate remain required.
 
 ### P2. Give accounts, resources and permissions one ownership model
 

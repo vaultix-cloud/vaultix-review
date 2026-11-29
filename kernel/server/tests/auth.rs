@@ -8,6 +8,7 @@ use vx_store::testing::{budget,database,track,untrack,TestDb};
 
 const PASSWORD:&str="test-only-password-39-long";
 const CANARY:&str="vxcanary-auth-journey-8452";
+const UPDATED:&str="vxcanary-auth-updated-7294";
 const EMAIL:&str="owner@example.test";
 struct Server {child:Child,base:String,log:PathBuf}
 impl Drop for Server {fn drop(&mut self){untrack(self.child.id());let _=self.child.kill();let _=self.child.wait();}}
@@ -127,14 +128,72 @@ async fn the_human_cli_completes_the_journey_without_printing_or_persisting_cred
     let Some(db)=db().await else{return};let url=url(&db).await;let code=issue(&url);let server=start(&url).await;
     let binary=std::path::Path::new(env!("CARGO_BIN_EXE_vaultixd")).parent().unwrap().join(if cfg!(windows){"vx.exe"}else{"vx"});
     assert!(binary.exists(),"build vx-client before running the auth acceptance tests");
-    let mut cli=Command::new(binary).args(["session","--project","payments","--env","prod","--organization","CLI organization","--stdin-auth"]).env("VX_URL",&server.base).env_remove("VX_TOKEN").env_remove("VX_TOKEN_FILE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let profiles=server.log.with_file_name("approved-profiles.json");
+    let profile=|target:&str,project:&str|json!({"description":"Approved acceptance target","argv":[std::env::current_exe().unwrap(),"--ignored","--exact",target,"--nocapture"],"secrets":[{"env":"APP_SECRET","project":project,"environment":"prod","name":"API_TOKEN"}],"timeoutSeconds":2});
+    std::fs::write(&profiles,serde_json::to_vec(&json!({"profiles":{
+        "initial":profile("approved_target_initial","payments"),"updated":profile("approved_target_updated","payments"),
+        "denied":profile("approved_target_updated","other-tenant"),"fails":profile("approved_target_fails","payments"),"timeout":profile("approved_target_times_out","payments")
+    }})).unwrap()).unwrap();
+    let mut cli=Command::new(&binary).args(["session","--project","payments","--env","prod","--organization","CLI organization","--stdin-auth","--profiles"]).arg(&profiles).env("VX_URL",&server.base).env_remove("VX_TOKEN").env_remove("VX_TOKEN_FILE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let cli_pid=cli.id();track(cli_pid);
-    writeln!(cli.stdin.as_mut().unwrap(),"{}\nlist\nlogout",json!({"email":EMAIL,"password":PASSWORD,"setupCode":code})).unwrap();
+    writeln!(cli.stdin.as_mut().unwrap(),"{}\nlist\nset API_TOKEN\n{}\nlist\nrun initial\nset API_TOKEN\n{}\nrun updated\nprofiles\nlogout",json!({"email":EMAIL,"password":PASSWORD,"setupCode":code}),json!(CANARY),json!(UPDATED)).unwrap();
     drop(cli.stdin.take());let result=cli.wait_with_output().unwrap();untrack(cli_pid);
     assert!(result.status.success(),"the terminal journey exits successfully");
     let output=String::from_utf8(result.stdout).unwrap();
     for text in ["Owner created.","Signed in.","\"secrets\": []","Signed out.","Access denied:"]{assert!(output.contains(text),"expected journey state: {text}");}
     assert!(!output.contains(PASSWORD)&&!output.contains(&code)&&!output.contains("vxs_"));
+    for expected in ["Stored API_TOKEN, version 1.","Stored API_TOKEN, version 2.","\"exitCode\":0","not returned"]{assert!(output.contains(expected),"expected signed-in use result: {expected}");}
+    assert!(output.matches("\"exitCode\":0").count()>=2,"both secret versions reach the approved target");
+    let diagnostic=String::from_utf8(result.stderr).unwrap();
+    assert_private(&format!("{output}{diagnostic}"),&[PASSWORD,&code,CANARY,UPDATED]);
     let sessions:i64=sqlx::query_scalar("SELECT count(*) FROM vx_auth_sessions").fetch_one(&db.pool).await.unwrap();assert_eq!(sessions,0);
+    let failed=run_cli(&binary,&server.base,&profiles,&format!("{}\nrun denied\nrun unknown\nrun fails\nrun timeout\nlogout\n",json!({"email":EMAIL,"password":PASSWORD})));
+    assert!(!failed.status.success(),"scripted failures produce a failed process result");
+    let text=format!("{}{}",String::from_utf8_lossy(&failed.stdout),String::from_utf8_lossy(&failed.stderr));
+    for expected in ["403", "not approved", "\"exitCode\":7", "timed out", "Signed out.", "Access denied:"] {assert!(text.contains(expected),"expected denied/failure state: {expected}");}
+    assert_private(&text,&[PASSWORD,CANARY,UPDATED]);
+    let malformed=run_cli(&binary,&server.base,&profiles,&format!("{}\n{}\n",json!({"email":EMAIL,"password":PASSWORD}),"x".repeat(5000)));
+    assert!(!malformed.status.success());
+    assert!(String::from_utf8_lossy(&malformed.stdout).contains("Signed out."),"input errors still revoke the session");
+    let sessions:i64=sqlx::query_scalar("SELECT count(*) FROM vx_auth_sessions").fetch_one(&db.pool).await.unwrap();assert_eq!(sessions,0,"failed commands and malformed input leave no session");
+
+    let token=login(&server.base);
+    let mcp=binary.with_file_name(if cfg!(windows){"vx-mcp.exe"}else{"vx-mcp"});
+    assert!(mcp.exists(),"build both client binaries before the P1 flow");
+    let mut process=Command::new(mcp).env("VX_URL",&server.base).env("VX_TOKEN",&token).env_remove("VX_TOKEN_FILE").env("VX_MCP_PROFILES",&profiles).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let pid=process.id();track(pid);
+    for (id,args) in [(1,json!({"profile":"updated"})),(2,json!({"profile":"denied"})),(3,json!({"profile":"updated","argv":["unapproved"]})),(4,json!({"profile":"updated","value":CANARY}))] {
+        writeln!(process.stdin.as_mut().unwrap(),"{}",json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"vaultix_run","arguments":args}})).unwrap();
+    }
+    drop(process.stdin.take());let result=process.wait_with_output().unwrap();untrack(pid);
+    assert!(result.status.success());
+    let output=String::from_utf8(result.stdout).unwrap();
+    let replies:Vec<Value>=output.lines().map(|line|serde_json::from_str(line).unwrap()).collect();assert_eq!(replies.len(),4);
+    assert_eq!(replies[0]["result"]["isError"],false);assert!(replies[0]["result"]["content"][0]["text"].as_str().unwrap().contains("\"exitCode\":0"));
+    for reply in &replies[1..]{assert_eq!(reply["result"]["isError"],true);}
+    assert_private(&format!("{output}{}",String::from_utf8_lossy(&result.stderr)),&[PASSWORD,&code,&token,CANARY,UPDATED]);
+    assert_eq!(request(&server.base,"POST","/auth/logout",Some(&token),None).0,200);
+    assert_private(&std::fs::read_to_string(&server.log).unwrap(),&[PASSWORD,&code,&token,CANARY,UPDATED]);
+    assert!(vx_audit::verify(&db.pool,"payments").await.unwrap()>=5,"writes and target deliveries leave a verifiable audit chain");
     drop(server);db.finish().await;
 }
+
+fn run_cli(binary:&std::path::Path,base:&str,profiles:&std::path::Path,input:&str)->std::process::Output {
+    let mut cli=Command::new(binary).args(["session","--project","payments","--env","prod","--stdin-auth","--profiles"]).arg(profiles).env("VX_URL",base).env_remove("VX_TOKEN").env_remove("VX_TOKEN_FILE").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let pid=cli.id();track(pid);cli.stdin.as_mut().unwrap().write_all(input.as_bytes()).unwrap();drop(cli.stdin.take());
+    let result=cli.wait_with_output().unwrap();untrack(pid);result
+}
+fn assert_private(text:&str,values:&[&str]) {
+    assert!(!text.contains("vxs_")&&!text.contains("vxh_"),"no bearer or redeem handle reaches output");
+    for value in values {assert!(!text.contains(value),"no credential or secret reaches output");assert!(!text.contains(&value.chars().rev().collect::<String>()),"transformed target output is withheld by default");}
+}
+#[test] #[ignore="real approved target driven by the CLI/MCP flow"]
+#[allow(clippy::print_stdout)]
+fn approved_target_initial(){let value=std::env::var("APP_SECRET").unwrap();assert_eq!(value,CANARY);assert!(std::env::var("VX_TOKEN").is_err());println!("{}",value.chars().rev().collect::<String>());}
+#[test] #[ignore="real approved target driven by the CLI/MCP flow"]
+#[allow(clippy::print_stdout)]
+fn approved_target_updated(){let value=std::env::var("APP_SECRET").unwrap();assert_eq!(value,UPDATED);assert!(std::env::var("VX_TOKEN").is_err());println!("{}",value.chars().rev().collect::<String>());}
+#[test] #[ignore="real approved target failure"]
+fn approved_target_fails(){std::process::exit(7);}
+#[test] #[ignore="real approved target timeout"]
+fn approved_target_times_out(){std::thread::sleep(Duration::from_secs(30));}

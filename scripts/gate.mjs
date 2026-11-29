@@ -33,11 +33,33 @@ const { command, fits, slug } = await import("../kernel/contracts/documents/src/
 // receipt from such a run is in that temporary directory, so it can never stand for a real commit.
 const testMode = process.env.VX_GATE_TEST === "1";
 const root = testMode && process.env.VX_GATE_ROOT ? resolve(process.env.VX_GATE_ROOT) : repoRoot;
-const checks = testMode && process.env.VX_GATE_CHECKS ? (await import(pathToFileURL(resolve(process.env.VX_GATE_CHECKS)).href)).checks : realChecks;
+let checks = testMode && process.env.VX_GATE_CHECKS ? (await import(pathToFileURL(resolve(process.env.VX_GATE_CHECKS)).href)).checks : realChecks;
 const args = process.argv.slice(2);
 const flag = name => args.includes(name);
 const option = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
 const git = (...gitArgs) => spawnSync("git", gitArgs, { cwd: root, encoding: "utf8", windowsHide: true }).stdout.trim();
+
+if (!testMode) {
+  const { inspectFeatures, featureChecks } = await import("./gate/manifest.mjs");
+  const features = inspectFeatures(root);
+  if (features.problems.length) {
+    const { parseDocument } = await import("../kernel/contracts/documents/src/registry.ts");
+    const { FIX_THE_SOURCE } = await import("../kernel/contracts/documents/src/gate-failure.v1.ts");
+    for (const problem of features.problems) {
+      const record = { schemaVersion: "vaultix.gate-failure.v1", commit: git("rev-parse", "HEAD"), check: "feature-manifests", tier: flag("--full") ? "full" : "fast",
+        rule: FIX_THE_SOURCE, expected: "feature ownership and acceptance obligations are preserved", observed: "feature validation refused the checkout", ...problem };
+      // Fixed diagnostics and paths only: never copy test/configuration values into alerts.
+      const parsed = parseDocument(record);
+      if (!parsed.ok) throw new Error("Feature validation produced an invalid failure record.");
+      await announce(root, parsed.value);
+      console.error(`gate: ${problem.kind}; fix the source or restore the acceptance obligation`);
+    }
+    process.exit(1);
+  }
+  clearCheck(root, "feature-manifests");
+  checks = [...checks, ...featureChecks(features.documents)];
+  if (flag("--list")) console.log(`feature coverage: ${features.documents.length} manifests; ${features.unownedExisting} existing kernel sources still outside declared ownership`);
+}
 
 /** The registry is code, but it is validated like any other document: a typo in a check is an error here, not a skipped check. */
 function validateRegistry(list) {

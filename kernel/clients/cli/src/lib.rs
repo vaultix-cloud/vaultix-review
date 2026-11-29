@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use vx_secret::Secret;
 
+pub mod profiles;
+
 pub struct Client {
     base: String,
     token: String,
