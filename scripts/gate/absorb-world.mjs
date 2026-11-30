@@ -56,7 +56,7 @@ export function world() {
     },
     remoteHas: name => git(main, "ls-remote", "--heads", "origin", name).length > 0,
     localHas: name => gitOk(main, "rev-parse", "--verify", "-q", `refs/heads/${name}`),
-    originMain: () => git(origin, "rev-parse", "main")
+    originMain: () => git(main, "--git-dir", origin, "rev-parse", "main")
   };
 }
 
