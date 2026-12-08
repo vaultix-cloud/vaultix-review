@@ -185,7 +185,7 @@ describe("current TypeScript secret lifecycle", () => {
     const inserted = insertMany.mock.calls[0][0][0];
     expect(inserted.version).toBe(1);
     expect(Buffer.isBuffer(inserted.encryptedValue)).toBe(true);
-    expect(inserted.encryptedValue.toString()).not.toContain(canary);
+    expect(String(inserted.encryptedValue)).not.toContain(canary);
     expect(versionInsertMany.mock.calls[0][0][0].version).toBe(1);
   });
 

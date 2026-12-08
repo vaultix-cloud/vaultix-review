@@ -86,7 +86,9 @@ describe("secret lifecycle against loopback Postgres", () => {
 
     const [stored] = await testDb(TableName.SecretV2).where({ folderId, key });
     expect(stored.version).toBe(1);
-    expect(Buffer.isBuffer(stored.encryptedValue) || stored.encryptedValue instanceof Uint8Array).toBe(true);
+    expect(Buffer.isBuffer(stored.encryptedValue) || (stored.encryptedValue as unknown) instanceof Uint8Array).toBe(
+      true
+    );
     assertPlantedValueAbsent(stored, createdValue);
 
     const createdVersions = await testDb(TableName.SecretVersionV2).where({ secretId: stored.id }).orderBy("version");
@@ -247,15 +249,16 @@ describe("secret lifecycle against loopback Postgres", () => {
     const foreignOrgId = randomUUID();
     const foreignProjectId = randomUUID();
     const foreignEnvironmentId = randomUUID();
-    await testDb(TableName.Organization).insert({
+    const foreignOrg = {
       ...sourceOrg,
       id: foreignOrgId,
       name: "lifecycle-foreign",
       slug: `lifecycle-foreign-${foreignOrgId.slice(0, 8)}`,
       createdAt: new Date(),
       updatedAt: new Date()
-    });
-    await testDb(TableName.Project).insert({
+    };
+    await testDb(TableName.Organization).insert(foreignOrg);
+    const foreignProject = {
       ...sourceProject,
       id: foreignProjectId,
       orgId: foreignOrgId,
@@ -263,14 +266,16 @@ describe("secret lifecycle against loopback Postgres", () => {
       slug: `lifecycle-foreign-${foreignProjectId.slice(0, 8)}`,
       createdAt: new Date(),
       updatedAt: new Date()
-    });
-    await testDb(TableName.Environment).insert({
+    };
+    await testDb(TableName.Project).insert(foreignProject);
+    const foreignEnvironment = {
       ...sourceEnvironment,
       id: foreignEnvironmentId,
       projectId: foreignProjectId,
       createdAt: new Date(),
       updatedAt: new Date()
-    });
+    };
+    await testDb(TableName.Environment).insert(foreignEnvironment);
     const planted = `lifecycle-foreign-${randomUUID()}`;
     try {
       const rejected = await testServer.inject({
