@@ -1,5 +1,7 @@
 # Vaultix
 
+> **Historical review snapshot.** This repository preserves an earlier implementation and its design notes. The build, installation and roadmap below apply to this snapshot only. See the [Vaultix organization overview](https://github.com/vaultix-cloud#readme) for current project status. Use only synthetic data when reviewing this code.
+
 **Secrets you own. Built for Secrets and AI.**
 
 > **Pre-release.** Vaultix is not production software yet. Do not store production
